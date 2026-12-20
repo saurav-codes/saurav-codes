@@ -1,14 +1,11 @@
 #!/usr/bin/env python3
-"""Draws every image on this profile, and README.md, from live GitHub data.
+"""Draws every image on this profile and writes README.md.
 
 Run: python3 build.py
-No dependencies. A GitHub Action runs it every day.
+No dependencies.
 """
-import datetime as dt
-import json
 import os
 import textwrap
-import urllib.request
 from xml.sax.saxutils import escape
 
 LOGIN = "saurav-codes"
@@ -24,39 +21,37 @@ THEMES = {
 }
 LAYOUTS = ("desktop", "mobile")
 
-UNITS = [
-    dict(slug="ox", unit="ox.service", href="https://deploywithox.com", where="deploywithox.com",
+PROJECTS = [
+    dict(slug="ox", name="ox", href="https://deploywithox.com", where="deploywithox.com",
          desc="Deploys GitHub repos to your own Ubuntu server with systemd and Caddy. HTTPS and backups, no Docker."),
-    dict(slug="lazyplanner", unit="lazyplanner.service", href="https://lazyplanner.app", where="lazyplanner.app",
+    dict(slug="lazyplanner", name="LazyPlanner", href="https://lazyplanner.app", where="lazyplanner.app",
          desc="AI planning SaaS. Pulls tasks from GitHub, Asana, Gmail and Linear and reschedules your day with AI."),
-    dict(slug="knob", unit="knob.service", href=f"https://github.com/{LOGIN}/knob", where=f"{LOGIN}/knob",
+    dict(slug="knob", name="knob", href=f"https://github.com/{LOGIN}/knob", where="GitHub",
          desc="Tiny macOS notch utility: speaker and mic priority, mic mute, open ports. 0% CPU when idle."),
-    dict(slug="stacksync-mini", unit="stacksync-mini.service", href=f"https://github.com/{LOGIN}/stacksync-mini",
-         where=f"{LOGIN}/stacksync-mini",
+    dict(slug="stacksync-mini", name="stacksync-mini", href=f"https://github.com/{LOGIN}/stacksync-mini", where="GitHub",
          desc="A small, readable two-way sync between Salesforce and Postgres, built step by step."),
-    dict(slug="agent-skills", unit="agent-skills.target", href=f"https://github.com/{LOGIN}/agent-skills",
-         where=f"{LOGIN}/agent-skills",
-         desc="Index of my skills for AI coding agents, with one-command installs."),
-    dict(slug="oxzoo", unit="oxzoo.slice", href=f"https://github.com/{LOGIN}?tab=repositories&q=oxzoo",
-         where="{n} repos",
-         desc="{n} example apps, from Django and Rails to Phoenix and Axum, each one deployed with ox."),
+    dict(slug="agent-skills", name="agent-skills", href=f"https://github.com/{LOGIN}/agent-skills", where="GitHub",
+         desc="Index of AI agent skill repos with one-command installs."),
+    dict(slug="oxzoo", name="oxzoo", href=f"https://github.com/{LOGIN}?tab=repositories&q=oxzoo", where="GitHub",
+         desc="40+ example apps, from Django and Rails to Phoenix and Axum, each one deployed with ox."),
 ]
 
 SKILLS = [
     ("design-wisdom", "design tactics and audit moves from ~800 talks by working designers"),
     ("frontend-design", "minimalist design-taste rules for frontend UI, with hard bans on AI-slop patterns"),
     ("avoid-ai-writing", "audit and rewrite text to remove AI writing patterns"),
-    ("gstack-review", "security audit: secrets archaeology, supply chain, CI/CD, LLM security, OWASP, STRIDE"),
     ("atomic-commits", "split a messy worktree into clean atomic commits"),
-    ("htmx-expert", "production-grade htmx patterns and web security basics"),
     ("tmux-agents", "run parallel coding agents as panes in your own tmux server"),
 ]
 
+X_ICON = "M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.638 7.584H.474l8.6-9.83L0 1.154h7.594l5.243 6.932ZM17.61 20.644h2.039L6.486 3.24H4.298Z"
+LINKEDIN_ICON = "M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z"
+
 LINKS = [
-    ("sorv.dev", "https://sorv.dev"),
-    ("blog.sorv.dev", "https://blog.sorv.dev"),
-    ("x.com/saurav__codes", "https://x.com/saurav__codes"),
-    ("linkedin.com/in/saurav-sharma", "https://www.linkedin.com/in/saurav-sharma-23b162315"),
+    ("globe", "Portfolio", "https://sorv.dev"),
+    ("rss", "Blog", "https://blog.sorv.dev"),
+    ("x", "@saurav__codes", "https://x.com/saurav__codes"),
+    ("linkedin", "LinkedIn", "https://www.linkedin.com/in/saurav-sharma-23b162315"),
 ]
 
 JOBS = [
@@ -96,49 +91,6 @@ TOOLBOX = [
 STATIONS = ["git push", "build", "systemd", "caddy", "live"]
 
 
-def api(path):
-    req = urllib.request.Request(
-        "https://api.github.com" + path,
-        headers={"Accept": "application/vnd.github+json", "User-Agent": "profile-readme-build"},
-    )
-    token = os.environ.get("GITHUB_TOKEN")
-    if token:
-        req.add_header("Authorization", "Bearer " + token)
-    with urllib.request.urlopen(req, timeout=30) as res:
-        return json.load(res)
-
-
-def fetch():
-    """Public data only: these endpoints never return private repos."""
-    user = api(f"/users/{LOGIN}")
-    repos, page = [], 1
-    while True:
-        batch = api(f"/users/{LOGIN}/repos?type=owner&sort=pushed&per_page=100&page={page}")
-        repos += batch
-        if len(batch) < 100:
-            break
-        page += 1
-    born = dt.datetime.strptime(user["created_at"], "%Y-%m-%dT%H:%M:%SZ")
-    today = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
-    months = (today.year - born.year) * 12 + today.month - born.month - (today.day < born.day)
-    pushes = [
-        dict(when=dt.datetime.strptime(r["pushed_at"], "%Y-%m-%dT%H:%M:%SZ"), name=r["name"],
-             msg=(r["description"] or "pushed").strip())
-        for r in repos
-        if not r["fork"] and r["name"] != LOGIN and r["pushed_at"]
-    ]
-    pushes.sort(key=lambda p: p["when"], reverse=True)
-    return dict(
-        since=born.strftime("%a %Y-%m-%d"),
-        since_short=born.strftime("%Y-%m-%d"),
-        age=f"{months // 12}y {months % 12}mo",
-        repos=user["public_repos"],
-        place=(user["location"] or "earth").strip().lower(),
-        zoo=sum(r["name"].startswith("oxzoo-") for r in repos),
-        pushes=pushes,
-    )
-
-
 def css(t, extra=""):
     return f"""<style>
 text{{font-family:{FONT};white-space:pre}}
@@ -163,18 +115,6 @@ def run_text(x, y, runs, cw, fs):
     return "".join(out)
 
 
-def clip_runs(runs, cols):
-    out, used = [], 0
-    for text, cls in runs:
-        room = cols - used
-        if len(text) > room:
-            out.append((text[: max(room - 1, 0)].rstrip() + "…", cls))
-            break
-        out.append((text, cls))
-        used += len(text)
-    return out
-
-
 def svg(w, h, body, label):
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" xml:space="preserve" width="{w}" height="{h:.0f}" '
@@ -182,152 +122,86 @@ def svg(w, h, body, label):
     )
 
 
-def hero(layout, t, d):
+SANS = "-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif"
+TITLE = "AI / Backend Engineer & Indie Hacker"
+TAGLINE = "5+ years of Python and Django. Now building ox and LazyPlanner."
+
+
+def hero(layout, t):
     desk = layout == "desktop"
-    W, fs, pad, lh = (880, 14, 26, 22) if desk else (400, 12.5, 14, 20)
-    cw, bar = fs * 0.6, 36
-    cols = int((W - 2 * pad) / cw)
-    kw = 11 if desk else 9
-    indent = " " * (kw + 2)
-
-    def kv(key, runs):
-        return ("out", [(key.rjust(kw) + ": ", "dim")] + runs)
-
-    def tree(last, name, text):
-        return ("out", [(indent + ("└─" if last else "├─"), "dim"), (name.ljust(14 if desk else 13), "p"), (text, "dim")])
-
-    L = [("cmd", "systemctl status saurav.service" if desk else "systemctl status saurav")]
-    if desk:
-        L += [
-            ("out", [("●", "g"), (" saurav.service", "b"), (" - backend engineer and indie hacker, 5+ years building SaaS products", "fg")]),
-            kv("Loaded", [(f"loaded (/{d['place']}/saurav.service; ", "fg"), ("enabled", "g"), ("; preset: ", "fg"), ("stubborn", "y"), (")", "fg")]),
-            kv("Active", [("active (running)", "gb"), (f" since {d['since']}; {d['age']} ago", "fg")]),
-            kv("Docs", [("https://sorv.dev", "bl")]),
-            ("out", [(indent + "https://blog.sorv.dev", "bl")]),
-            kv("Tasks", [(f"{d['repos']} public repos", "fg")]),
-            kv("Memory", [("Python  Django  FastAPI  Go  HTMX  PostgreSQL  Redis  Vue.js", "fg")]),
-            kv("CGroup", [("/shipping", "fg")]),
-            tree(False, "ox", "deploy GitHub repos to your own server, no Docker"),
-            tree(False, "lazyplanner", "AI planning SaaS, built solo"),
-            tree(False, "knob", "macOS notch utility for audio switches"),
-            tree(True, "agent-skills", "skills for AI coding agents"),
-        ]
-    else:
-        L += [
-            ("out", [("●", "g"), (" saurav.service", "b"), (" - backend engineer & indie hacker", "fg")]),
-            kv("Loaded", [(f"loaded (/{d['place']}; ", "fg"), ("enabled", "g"), (")", "fg")]),
-            kv("Active", [("active (running)", "gb"), (f" for {d['age']}", "fg")]),
-            kv("Docs", [("https://sorv.dev", "bl")]),
-            kv("Tasks", [(f"{d['repos']} public repos", "fg")]),
-            kv("Memory", [("Python Django FastAPI Go HTMX", "fg")]),
-            kv("CGroup", [("/shipping", "fg")]),
-            tree(False, "ox", "deploy to your server"),
-            tree(False, "lazyplanner", "AI planning SaaS"),
-            tree(False, "knob", "macOS notch utility"),
-            tree(True, "agent-skills", "AI agent skills"),
-        ]
-    n_log = 4 if desk else 3
-    L += [("gap",), ("cmd", f"journalctl -u saurav -n {n_log}" + (" --no-pager" if desk else ""))]
-    for p in d["pushes"][:n_log]:
-        stamp = p["when"].strftime("%b %d %H:%M") + f" {d['place']} " if desk else p["when"].strftime("%b %d ")
-        L.append(("out", [(stamp, "dim"), (f"push[{p['name']}]: ", "bl"), (p["msg"], "fg")]))
-    L.append(("gap",))
-
-    body, frames, y, clock, n_cmd = [], [], bar + 30, 0.3, 0
-    for item in L:
-        if item[0] == "gap":
-            y += lh * 0.45
-            continue
-        if item[0] == "cmd":
-            text, n = item[1], len(item[1])
-            start, typing = clock, n * 0.045
-            x0 = pad + 2 * cw
-            frames.append(f"@keyframes c{n_cmd}{{to{{transform:translateX({n * cw:.1f}px)}}}}")
-            body.append(
-                f'<g class="l" style="animation-delay:{start:.2f}s">'
-                + run_text(pad, y, [("$ ", "g"), (text, "b")], cw, fs)
-                + f'<g class="cv" style="animation:c{n_cmd} {typing:.2f}s steps({n}) {start + 0.5:.2f}s forwards">'
-                f'<rect x="{x0:.1f}" y="{y - fs:.1f}" width="{n * cw + 2:.1f}" height="{lh}" fill="{t["win"]}"/>'
-                f'<rect class="off" style="animation-delay:{start + 0.5 + typing + 0.2:.2f}s" x="{x0:.1f}" '
-                f'y="{y - fs + 1:.1f}" width="{cw:.1f}" height="{fs + 3}" fill="{t["fg"]}"/></g></g>'
-            )
-            clock = start + 0.5 + typing + 0.45
-            n_cmd += 1
-        else:
-            body.append(
-                f'<g class="l" style="animation-delay:{clock:.2f}s">'
-                + run_text(pad, y, clip_runs(item[1], cols), cw, fs) + "</g>"
-            )
-            clock += 0.07
-        y += lh
-    body.append(
-        f'<g class="l" style="animation-delay:{clock + 0.3:.2f}s">' + run_text(pad, y, [("$", "g")], cw, fs)
-        + f'<rect class="cur" x="{pad + 2 * cw:.1f}" y="{y - fs + 1:.1f}" width="{cw:.1f}" height="{fs + 3}" fill="{t["fg"]}"/></g>'
-    )
-    H = y + 22
+    W, pad, name_fs, fs, sub_fs, px = (880, 40, 40, 18, 16, 6) if desk else (400, 20, 30, 13.5, 14, 3)
+    cw = fs * 0.6
+    lines = [TAGLINE] if desk else textwrap.wrap(TAGLINE, 34)
+    y_name = pad + name_fs * 0.82
+    y_title = y_name + (36 if desk else 28)
+    y_sub = y_title + (34 if desk else 28)
+    H = y_sub + (len(lines) - 1) * 21 + pad - 4
+    ox_w, ox_h = 20 * px, 11 * px
+    ox_x = W - pad - ox_w
+    ox_y = (H - ox_h) / 2 if desk else pad - 4
+    colors = dict(b=t["ox"], y=t["yellow"], e="#0d1117", n=t["red"], k=t["hoof"])
     style = css(t, f"""
-.l{{opacity:0;animation:on .01s linear forwards}}
-.off{{animation:off .01s linear forwards}}
+.in{{opacity:0;animation:in .6s ease-out forwards}}
 .cur{{animation:blink 1.1s steps(1) infinite}}
-@keyframes on{{to{{opacity:1}}}}@keyframes off{{to{{opacity:0}}}}@keyframes blink{{50%{{opacity:0}}}}
-{''.join(frames)}
-@media (prefers-reduced-motion:reduce){{.l{{opacity:1;animation:none}}.cv{{display:none}}.cur{{animation:none}}}}
+.lid{{opacity:0;animation:lid 5s steps(1) infinite}}
+@keyframes in{{from{{opacity:0;transform:translateY(8px)}}to{{opacity:1;transform:none}}}}
+@keyframes blink{{50%{{opacity:0}}}}@keyframes lid{{95%{{opacity:1}}}}
+@media (prefers-reduced-motion:reduce){{.in{{opacity:1;animation:none}}.cur,.lid{{animation:none}}}}
 """)
-    title = f"saurav@{d['place']}: ~"
-    chrome = (
-        f'<clipPath id="w"><rect x="1" y="1" width="{W - 2}" height="{H - 2:.0f}" rx="10"/></clipPath>'
-        f'<rect x=".5" y=".5" width="{W - 1}" height="{H - 1:.0f}" rx="10" fill="{t["win"]}" stroke="{t["line"]}"/>'
-        f'<line x1="1" y1="{bar}" x2="{W - 1}" y2="{bar}" stroke="{t["line"]}"/>'
-        + "".join(f'<circle cx="{20 + i * 18}" cy="{bar / 2}" r="5.5" fill="{t[c]}" opacity=".85"/>' for i, c in enumerate(("red", "yellow", "green")))
-        + f'<text x="{W / 2}" y="{bar / 2 + 4.5}" font-size="12.5" text-anchor="middle" class="dim">{escape(title)}</text>'
+    body = (
+        f'<rect x=".5" y=".5" width="{W - 1}" height="{H - 1:.0f}" rx="12" fill="{t["win"]}" stroke="{t["line"]}"/>'
+        f'<g class="in"><text x="{pad}" y="{y_name:.1f}" font-size="{name_fs}" font-weight="700" class="fg" '
+        f'style="font-family:{SANS}">Saurav Sharma</text></g>'
+        f'<g class="in" style="animation-delay:.15s">' + run_text(pad, y_title, [(TITLE, "bl")], cw, fs)
+        + f'<rect class="cur" x="{pad + (len(TITLE) + .4) * cw:.1f}" y="{y_title - fs + 2:.1f}" width="{cw * .9:.1f}" height="{fs + 1}" fill="{t["blue"]}"/></g>'
+        + f'<g class="in" style="animation-delay:.3s">'
+        + "".join(f'<text x="{pad}" y="{y_sub + n * 21:.1f}" font-size="{sub_fs}" class="dim" style="font-family:{SANS}">{escape(line)}</text>' for n, line in enumerate(lines))
+        + "</g>"
+        + f'<g class="in" style="animation-delay:.45s"><g transform="translate({ox_x} {ox_y:.0f})" shape-rendering="crispEdges">'
+        + pixels(OX + LEGS[0], px, 0, colors)
+        + f'<rect class="lid" x="{15 * px}" y="{4 * px}" width="{px}" height="{px}" fill="{t["ox"]}"/></g></g>'
     )
-    label = (f"Terminal showing systemctl status saurav.service: active and running since {d['since_short']}, "
-             f"{d['repos']} public repos, building ox, LazyPlanner, knob and agent-skills.")
-    return svg(W, H, style + chrome + f'<g clip-path="url(#w)">{"".join(body)}</g>', label)
+    return svg(W, H, style + body, f"Saurav Sharma, {TITLE}. {TAGLINE}")
 
 
-def unit(layout, t, u, i, d):
+def card(layout, t, p):
     desk = layout == "desktop"
     W = 880 if desk else 400
-    desc = u["desc"].format(n=d["zoo"])
-    where = u["where"].format(n=d["zoo"]) + " ↗"
-    fs, cw = 14, 8.4
-    dfs = 13 if desk else 12.5
-    lines = [desc] if desk else textwrap.wrap(desc, int((W - 36 - 14) / (dfs * 0.6)))
-    box = 34 + len(lines) * 19 + 11
-    H = box + 8
-    cy = 23
+    fs, dfs, x = 15, (13.5 if desk else 13), 20
+    where = p["where"] + " ↗"
+    lines = [p["desc"]] if desk else textwrap.wrap(p["desc"], int((W - x - 16) / (dfs * 0.6)))
+    box = 40 + len(lines) * 20 + 10
     parts = [
-        f'<rect x=".5" y=".5" width="{W - 1}" height="{box - 1}" rx="8" fill="{t["win"]}" stroke="{t["line"]}"/>',
-        f'<circle cx="21" cy="{cy}" r="4" fill="none" stroke="{t["green"]}" stroke-width="1.5">'
-        f'<animate attributeName="r" values="4;12" dur="2.6s" begin="{i * 0.43:.2f}s" repeatCount="indefinite"/>'
-        f'<animate attributeName="opacity" values=".8;0" dur="2.6s" begin="{i * 0.43:.2f}s" repeatCount="indefinite"/></circle>',
-        f'<circle cx="21" cy="{cy}" r="4" fill="{t["green"]}"/>',
-        run_text(36, cy + 5, [(u["unit"], "b")], cw, fs),
+        f'<rect x=".5" y=".5" width="{W - 1}" height="{box - 1}" rx="10" fill="{t["win"]}" stroke="{t["line"]}"/>',
+        run_text(x, 29, [(p["name"], "b")], fs * 0.6, fs),
+        run_text(W - 18 - len(where) * 7.5, 28, [(where, "bl")], 7.5, 12.5),
     ]
-    status = "active (running)" if not u["unit"].endswith((".target", ".slice")) else "active"
-    sx = 36 + (len(u["unit"]) + 2) * cw
-    wx = W - 16 - len(where) * 7.5
-    if desk or sx + len(status) * 7.5 + 12 < wx:
-        parts.append(run_text(sx, cy + 5, [(status, "g")], 7.5, 12.5))
-    if desk or sx + 12 < wx:
-        parts.append(run_text(wx, cy + 5, [(where, "bl")], 7.5, 12.5))
     for n, line in enumerate(lines):
-        parts.append(run_text(36, 34 + 14 + n * 19, [(line, "dim")], dfs * 0.6, dfs))
-    return svg(W, H, css(t) + "".join(parts), f"{u['unit']}: {desc}")
+        parts.append(run_text(x, 54 + n * 20, [(line, "dim")], dfs * 0.6, dfs))
+    return svg(W, box + 10, css(t) + "".join(parts), f"{p['name']}: {p['desc']}")
 
 
-def pill(t, text):
-    fs, cw, h = 13, 7.8, 32
-    w = round(34 + len(text) * cw + 14)
-    lock = (
-        f'<path d="M14.5 15v-2.6a3.5 3.5 0 0 1 7 0V15" fill="none" stroke="{t["green"]}" stroke-width="1.6"/>'
-        f'<rect x="12.5" y="15" width="11" height="8.5" rx="2" fill="{t["green"]}"/>'
-    )
+def icon(kind, t):
+    c = t["fg"]
+    if kind == "x":
+        return f'<path d="{X_ICON}" fill="{c}"/>'
+    if kind == "linkedin":
+        return f'<path d="{LINKEDIN_ICON}" fill="#0a66c2"/>'
+    if kind == "rss":
+        return (f'<circle cx="5" cy="19" r="2.6" fill="#f26522"/>'
+                f'<path d="M3 11a10 10 0 0 1 10 10M3 3.5A17.5 17.5 0 0 1 20.5 21" fill="none" stroke="#f26522" stroke-width="3.2" stroke-linecap="round"/>')
+    return (f'<g fill="none" stroke="{c}" stroke-width="1.9"><circle cx="12" cy="12" r="10"/>'
+            f'<ellipse cx="12" cy="12" rx="4.2" ry="10"/><path d="M2 12h20"/></g>')
+
+
+def pill(t, kind, text):
+    fs, cw, h = 14, 8.4, 36
+    w = round(40 + len(text) * cw + 16)
     body = (
         css(t)
         + f'<rect x=".5" y=".5" width="{w - 1}" height="{h - 1}" rx="{h / 2 - .5}" fill="{t["win"]}" stroke="{t["line"]}"/>'
-        + lock + run_text(32, 21, [(text, "fg")], cw, fs)
+        + f'<g transform="translate(14 10) scale(.6667)">{icon(kind, t)}</g>'
+        + run_text(40, 23, [(text, "fg")], cw, fs)
     )
     return svg(w, h, body, text)
 
@@ -408,15 +282,15 @@ def picture(name, alt, responsive=True, attrs='width="100%"'):
     return "".join(rows)
 
 
-def readme(d):
-    units = "\n".join(
-        f'<a href="{escape(u["href"])}">' + picture(f"unit-{u['slug']}", f"{u['unit']}: {u['desc'].format(n=d['zoo'])}") + "</a>"
-        for u in UNITS
+def readme():
+    cards = "\n".join(
+        f'<a href="{escape(p["href"])}">' + picture(f"card-{p['slug']}", f"{p['name']}: {p['desc']}") + "</a>"
+        for p in PROJECTS
     )
-    skills = "\n".join(f"- [`{name}/`](https://github.com/{LOGIN}/{name}) {text}" for name, text in SKILLS)
+    skills = "\n".join(f"- [`{name}`](https://github.com/{LOGIN}/{name}): {text}" for name, text in SKILLS)
     links = "\n".join(
-        f'<a href="{href}">' + picture(f"link-{i}", text, responsive=False, attrs='height="32"') + "</a>"
-        for i, (text, href) in enumerate(LINKS)
+        f'<a href="{href}">' + picture(f"link-{kind}", text, responsive=False, attrs='height="36"') + "</a>"
+        for kind, text, href in LINKS
     )
     jobs = "\n\n".join(
         f"**{role}**" + (f" at **{org}**" if org else "") + f"<br>\n<sub>{when} · Remote</sub>\n\n"
@@ -424,67 +298,58 @@ def readme(d):
         for role, org, when, bullets in JOBS
     )
     toolbox = "\n".join(f"- **{k}:** {v}" for k, v in TOOLBOX)
-    hero_alt = (f"systemctl status saurav.service: active (running) since {d['since_short']}. Backend engineer and indie "
-                f"hacker with 5+ years building SaaS products. {d['repos']} public repos. Building ox, LazyPlanner, knob and agent-skills.")
     return f"""<!-- Generated by build.py. Edit that file, not this one. -->
-{picture("hero", hero_alt)}
-
-I'm Saurav, a backend engineer with 5+ years of client work building SaaS products, APIs, internal tools and real-time features in Python and Django.
-Since late 2025 I have been building my own products: ox, a deployment platform written in Go, and LazyPlanner, an AI planning SaaS.
-
-Every image on this page is drawn by [`build.py`](build.py) from live GitHub data and redrawn each day.
-
-### `$ systemctl list-units`
+{picture("hero", f"Saurav Sharma, {TITLE}. {TAGLINE}")}
 
 <p>
-{units}
+{links}
 </p>
 
-### `$ history | grep work`
+I'm Saurav, an AI / backend engineer with 5+ years of client work building SaaS products, APIs, internal tools and real-time features in Python and Django.
+Since late 2025 I have been building my own products: ox, a deployment platform written in Go, and LazyPlanner, an AI planning SaaS.
+
+## What I'm building
+
+<p>
+{cards}
+</p>
+
+## Experience
 
 {jobs}
 
 Earlier: Django programming content creator at StudyGyaan.
 
-### `$ cat ~/toolbox`
+## Skills
 
 {toolbox}
 
-### `$ ls ~/agent-skills`
-
-Skills I wrote for AI coding agents.
+## Agent skills I wrote
 
 {skills}
-
-### `$ cat /etc/caddy/Caddyfile`
-
-<p>
-{links}
-</p>
 
 {picture("footer", "A pixel ox walks from git push to live, the path every ox deploy takes.")}
 """
 
 
 def main():
-    d = fetch()
     os.makedirs(OUT, exist_ok=True)
     for old in os.listdir(OUT):
         os.remove(os.path.join(OUT, old))
     files = {}
     for th, t in THEMES.items():
         for lay in LAYOUTS:
-            files[f"hero-{lay}-{th}.svg"] = hero(lay, t, d)
+            files[f"hero-{lay}-{th}.svg"] = hero(lay, t)
             files[f"footer-{lay}-{th}.svg"] = footer(lay, t)
-            for i, u in enumerate(UNITS):
-                files[f"unit-{u['slug']}-{lay}-{th}.svg"] = unit(lay, t, u, i, d)
-        for i, (text, _) in enumerate(LINKS):
-            files[f"link-{i}-{th}.svg"] = pill(t, text)
+            for p in PROJECTS:
+                files[f"card-{p['slug']}-{lay}-{th}.svg"] = card(lay, t, p)
+        for kind, text, _ in LINKS:
+            files[f"link-{kind}-{th}.svg"] = pill(t, kind, text)
     for name, content in files.items():
         with open(os.path.join(OUT, name), "w", encoding="utf-8") as f:
             f.write(content)
     with open(os.path.join(ROOT, "README.md"), "w", encoding="utf-8") as f:
-        f.write(readme(d))
+        f.write(readme())
     print(f"wrote {len(files)} images and README.md")
 
 

@@ -1,6 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" xml:space="preserve" width="110" height="32" viewBox="0 0 110 32" role="img" aria-label="sorv.dev"><style>
-text{font-family:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;white-space:pre}
-.fg{fill:#1f2328}.dim{fill:#59636e}.g{fill:#1a7f37}.bl{fill:#0969da}
-.y{fill:#9a6700}.p{fill:#8250df}.r{fill:#cf222e}
-.b{fill:#1f2328;font-weight:700}.gb{fill:#1a7f37;font-weight:700}
-</style><rect x=".5" y=".5" width="109" height="31" rx="15.5" fill="#f6f8fa" stroke="#d0d7de"/><path d="M14.5 15v-2.6a3.5 3.5 0 0 1 7 0V15" fill="none" stroke="#1a7f37" stroke-width="1.6"/><rect x="12.5" y="15" width="11" height="8.5" rx="2" fill="#1a7f37"/><text x="32.0" y="21.0" font-size="13" class="fg" textLength="62.4">sorv.dev</text></svg>

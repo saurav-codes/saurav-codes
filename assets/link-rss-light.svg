@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:space="preserve" width="90" height="36" viewBox="0 0 90 36" role="img" aria-label="Blog"><style>
+text{font-family:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;white-space:pre}
+.fg{fill:#1f2328}.dim{fill:#59636e}.g{fill:#1a7f37}.bl{fill:#0969da}
+.y{fill:#9a6700}.p{fill:#8250df}.r{fill:#cf222e}
+.b{fill:#1f2328;font-weight:700}.gb{fill:#1a7f37;font-weight:700}
+</style><rect x=".5" y=".5" width="89" height="35" rx="17.5" fill="#f6f8fa" stroke="#d0d7de"/><g transform="translate(14 10) scale(.6667)"><circle cx="5" cy="19" r="2.6" fill="#f26522"/><path d="M3 11a10 10 0 0 1 10 10M3 3.5A17.5 17.5 0 0 1 20.5 21" fill="none" stroke="#f26522" stroke-width="3.2" stroke-linecap="round"/></g><text x="40.0" y="23.0" font-size="14" class="fg" textLength="33.6">Blog</text></svg>
