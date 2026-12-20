@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """Draws every image on this profile and writes README.md.
 
-Run: python3 build.py
-No dependencies.
+Run: PROFILE_TOKEN=... python3 build.py
+No dependencies. A GitHub Action runs it a few times a day so the activity card stays current.
+PROFILE_TOKEN needs read access to the private repos named in PRIVATE.
 """
+import datetime as dt
+import json
 import os
 import textwrap
+import urllib.request
 from xml.sax.saxutils import escape
 
 LOGIN = "saurav-codes"
@@ -28,13 +32,12 @@ PROJECTS = [
          desc="AI planning SaaS. Pulls tasks from GitHub, Asana, Gmail and Linear and reschedules your day with AI."),
     dict(slug="knob", name="knob", href=f"https://github.com/{LOGIN}/knob", where="GitHub",
          desc="Tiny macOS notch utility: speaker and mic priority, mic mute, open ports. 0% CPU when idle."),
-    dict(slug="stacksync-mini", name="stacksync-mini", href=f"https://github.com/{LOGIN}/stacksync-mini", where="GitHub",
-         desc="A small, readable two-way sync between Salesforce and Postgres, built step by step."),
     dict(slug="agent-skills", name="agent-skills", href=f"https://github.com/{LOGIN}/agent-skills", where="GitHub",
          desc="Index of AI agent skill repos with one-command installs."),
-    dict(slug="oxzoo", name="oxzoo", href=f"https://github.com/{LOGIN}?tab=repositories&q=oxzoo", where="GitHub",
-         desc="40+ example apps, from Django and Rails to Phoenix and Axum, each one deployed with ox."),
 ]
+
+# Private repos that may be named on the activity card. Every other private repo stays anonymous.
+PRIVATE = {"ox-dev": "ox", "lazy-planner": "LazyPlanner"}
 
 SKILLS = [
     ("design-wisdom", "design tactics and audit moves from ~800 talks by working designers"),
@@ -89,6 +92,58 @@ TOOLBOX = [
 ]
 
 STATIONS = ["git push", "build", "systemd", "caddy", "live"]
+
+
+def api(path, body=None):
+    req = urllib.request.Request(
+        "https://api.github.com" + path,
+        data=json.dumps(body).encode() if body else None,
+        headers={"Accept": "application/vnd.github+json", "User-Agent": "profile-readme-build",
+                 "Authorization": "Bearer " + os.environ["PROFILE_TOKEN"]},
+    )
+    with urllib.request.urlopen(req, timeout=30) as res:
+        return json.load(res)
+
+
+QUERY = """query($login:String!,$from:DateTime!,$to:DateTime!){user(login:$login){contributionsCollection(from:$from,to:$to){
+restrictedContributionsCount
+contributionCalendar{totalContributions weeks{contributionDays{date contributionCount}}}
+commitContributionsByRepository(maxRepositories:25){repository{name isPrivate} contributions{totalCount}}}}}"""
+
+
+def fetch():
+    """Last 7 days of work: public repos by name, the PRIVATE repos by label, the rest as one anonymous count."""
+    now = dt.datetime.now(dt.timezone.utc)
+    start = (now - dt.timedelta(days=6)).replace(hour=0, minute=0, second=0, microsecond=0)
+    stamp = "%Y-%m-%dT%H:%M:%SZ"
+    data = api("/graphql", dict(query=QUERY, variables={"login": LOGIN, "from": start.strftime(stamp), "to": now.strftime(stamp)}))
+    col = data["data"]["user"]["contributionsCollection"]
+    rows = [
+        dict(name=r["repository"]["name"], count=r["contributions"]["totalCount"], unit="commits", private=False)
+        for r in col["commitContributionsByRepository"]
+        if not r["repository"]["isPrivate"] and r["repository"]["name"] != LOGIN
+    ]
+    named = 0
+    for repo, label in PRIVATE.items():
+        count, page = 0, 1
+        while True:
+            batch = api(f"/repos/{LOGIN}/{repo}/commits?author={LOGIN}&since={start.strftime(stamp)}&per_page=100&page={page}")
+            count += len(batch)
+            if len(batch) < 100:
+                break
+            page += 1
+        named += count
+        if count:
+            rows.append(dict(name=label, count=count, unit="commits", private=True))
+    other = col["restrictedContributionsCount"] - named
+    if other > 0:
+        rows.append(dict(name="Other private repos", count=other, unit="contributions", private=True))
+    rows.sort(key=lambda r: r["count"], reverse=True)
+    days = [
+        (dt.date.fromisoformat(d["date"]), d["contributionCount"])
+        for w in col["contributionCalendar"]["weeks"] for d in w["contributionDays"]
+    ]
+    return dict(total=col["contributionCalendar"]["totalContributions"], days=days, rows=rows[:6], today=now.date())
 
 
 def css(t, extra=""):
@@ -179,6 +234,71 @@ def card(layout, t, p):
     for n, line in enumerate(lines):
         parts.append(run_text(x, 54 + n * 20, [(line, "dim")], dfs * 0.6, dfs))
     return svg(W, box + 10, css(t) + "".join(parts), f"{p['name']}: {p['desc']}")
+
+
+LOCK = ('<path d="M4.5 7V5a3.5 3.5 0 0 1 7 0v2" fill="none" stroke="{c}" stroke-width="1.7"/>'
+        '<rect x="2.5" y="7" width="11" height="7.5" rx="1.8" fill="{c}"/>')
+BOOK = '<path d="M3 1.5h10v13H3zM6 1.5v13" fill="none" stroke="{c}" stroke-width="1.6" stroke-linejoin="round"/>'
+
+
+def activity(layout, t, d):
+    desk = layout == "desktop"
+    W, pad = (880, 28) if desk else (400, 18)
+    peak = max(c for _, c in d["days"]) or 1
+    parts = []
+    num_fs = 42 if desk else 34
+    parts.append(
+        f'<text x="{pad}" y="{pad + num_fs * .8:.0f}" font-size="{num_fs}" font-weight="700" class="fg" style="font-family:{SANS}">{d["total"]:,}</text>'
+        f'<text x="{pad}" y="{pad + num_fs * .8 + 24:.0f}" font-size="14" class="dim" style="font-family:{SANS}">contributions in the last 7 days</text>'
+    )
+    bw, gap, bh = (30, 12, 58) if desk else (40, 12, 46)
+    bx = W - pad - 7 * bw - 6 * gap if desk else pad
+    base = pad + bh + 4 if desk else pad + num_fs * .8 + 24 + 22 + bh
+    for i, (day, count) in enumerate(d["days"]):
+        h = max(round(bh * count / peak), 2)
+        x = bx + i * (bw + gap)
+        parts.append(
+            f'<rect x="{x}" y="{base - h:.0f}" width="{bw}" height="{h}" rx="3" fill="{t["green"]}" opacity="{1 if day == d["today"] else .55}">'
+            f'<animate attributeName="height" from="0" to="{h}" dur=".7s" begin="{i * .06:.2f}s" fill="freeze" calcMode="spline" keySplines=".2 .8 .2 1" keyTimes="0;1"/>'
+            f'<animate attributeName="y" from="{base:.0f}" to="{base - h:.0f}" dur=".7s" begin="{i * .06:.2f}s" fill="freeze" calcMode="spline" keySplines=".2 .8 .2 1" keyTimes="0;1"/></rect>'
+            f'<text x="{x + bw / 2}" y="{base + 16:.0f}" font-size="11" text-anchor="middle" class="{"fg" if day == d["today"] else "dim"}">{day.strftime("%a")}</text>'
+        )
+    y = base + 34
+    parts.append(f'<line x1="{pad}" y1="{y}" x2="{W - pad}" y2="{y}" stroke="{t["line"]}"/>')
+    y += 14
+    top = d["rows"][0]["count"] if d["rows"] else 1
+    for i, r in enumerate(d["rows"]):
+        label = f'{r["count"]:,} {r["unit"]}'
+        ic = (LOCK if r["private"] else BOOK).format(c=t["yellow"] if r["private"] else t["dim"])
+        parts.append(f'<g transform="translate({pad} {y + 5})">{ic}</g>' + run_text(pad + 26, y + 18, [(r["name"], "b")], 8.4, 14))
+        if desk:
+            x0, x1 = pad + 26 + 20 * 8.4, W - pad - 150
+            by = y + 9
+            parts.append(run_text(W - pad - len(label) * 7.8, y + 18, [(label, "dim")], 7.8, 13))
+        else:
+            x0, x1 = pad, W - pad
+            by = y + 28
+            parts.append(run_text(W - pad - len(label) * 7.5, y + 18, [(label, "dim")], 7.5, 12.5))
+        w = max((x1 - x0) * r["count"] / top, 4)
+        parts.append(
+            f'<rect x="{x0:.0f}" y="{by}" width="{x1 - x0:.0f}" height="8" rx="4" fill="{t["line"]}" opacity=".5"/>'
+            f'<rect x="{x0:.0f}" y="{by}" width="{w:.0f}" height="8" rx="4" fill="{t["green"]}">'
+            f'<animate attributeName="width" from="0" to="{w:.0f}" dur=".9s" begin="{.3 + i * .08:.2f}s" fill="freeze" calcMode="spline" keySplines=".2 .8 .2 1" keyTimes="0;1"/></rect>'
+        )
+        y += 34 if desk else 48
+    if not d["rows"]:
+        parts.append(f'<text x="{pad}" y="{y + 18}" font-size="14" class="dim" style="font-family:{SANS}">No commits in the last 7 days.</text>')
+        y += 34
+    note = f'Updated {d["today"].strftime("%b %-d, %Y")} · private repos show counts only'
+    parts.append(f'<text x="{pad}" y="{y + 20}" font-size="11.5" class="dim" style="font-family:{SANS}">{escape(note)}</text>')
+    H = y + 20 + pad - 8
+    box = f'<rect x=".5" y=".5" width="{W - 1}" height="{H - 1:.0f}" rx="12" fill="{t["win"]}" stroke="{t["line"]}"/>'
+    return svg(W, H, css(t) + box + "".join(parts), activity_alt(d))
+
+
+def activity_alt(d):
+    rows = ", ".join(f'{r["name"]}{" (private)" if r["private"] else ""} {r["count"]} {r["unit"]}' for r in d["rows"])
+    return f'{d["total"]} contributions in the last 7 days. {rows}.'
 
 
 def icon(kind, t):
@@ -282,7 +402,7 @@ def picture(name, alt, responsive=True, attrs='width="100%"'):
     return "".join(rows)
 
 
-def readme():
+def readme(d):
     cards = "\n".join(
         f'<a href="{escape(p["href"])}">' + picture(f"card-{p['slug']}", f"{p['name']}: {p['desc']}") + "</a>"
         for p in PROJECTS
@@ -307,6 +427,10 @@ def readme():
 
 I'm Saurav, an AI / backend engineer with 5+ years of client work building SaaS products, APIs, internal tools and real-time features in Python and Django.
 Since late 2025 I have been building my own products: ox, a deployment platform written in Go, and LazyPlanner, an AI planning SaaS.
+
+## This week
+
+{picture("activity", activity_alt(d))}
 
 ## What I'm building
 
@@ -333,6 +457,7 @@ Earlier: Django programming content creator at StudyGyaan.
 
 
 def main():
+    d = fetch()
     os.makedirs(OUT, exist_ok=True)
     for old in os.listdir(OUT):
         os.remove(os.path.join(OUT, old))
@@ -341,6 +466,7 @@ def main():
         for lay in LAYOUTS:
             files[f"hero-{lay}-{th}.svg"] = hero(lay, t)
             files[f"footer-{lay}-{th}.svg"] = footer(lay, t)
+            files[f"activity-{lay}-{th}.svg"] = activity(lay, t, d)
             for p in PROJECTS:
                 files[f"card-{p['slug']}-{lay}-{th}.svg"] = card(lay, t, p)
         for kind, text, _ in LINKS:
@@ -349,7 +475,7 @@ def main():
         with open(os.path.join(OUT, name), "w", encoding="utf-8") as f:
             f.write(content)
     with open(os.path.join(ROOT, "README.md"), "w", encoding="utf-8") as f:
-        f.write(readme())
+        f.write(readme(d))
     print(f"wrote {len(files)} images and README.md")
 
 
