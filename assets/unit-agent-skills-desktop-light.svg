@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:space="preserve" width="880" height="72" viewBox="0 0 880 72" role="img" aria-label="agent-skills.target: Index of my skills for AI coding agents, with one-command installs."><style>
+text{font-family:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;white-space:pre}
+.fg{fill:#1f2328}.dim{fill:#59636e}.g{fill:#1a7f37}.bl{fill:#0969da}
+.y{fill:#9a6700}.p{fill:#8250df}.r{fill:#cf222e}
+.b{fill:#1f2328;font-weight:700}.gb{fill:#1a7f37;font-weight:700}
+</style><rect x=".5" y=".5" width="879" height="63" rx="8" fill="#f6f8fa" stroke="#d0d7de"/><circle cx="21" cy="23" r="4" fill="none" stroke="#1a7f37" stroke-width="1.5"><animate attributeName="r" values="4;12" dur="2.6s" begin="1.72s" repeatCount="indefinite"/><animate attributeName="opacity" values=".8;0" dur="2.6s" begin="1.72s" repeatCount="indefinite"/></circle><circle cx="21" cy="23" r="4" fill="#1a7f37"/><text x="36.0" y="28.0" font-size="14" class="b" textLength="159.6">agent-skills.target</text><text x="212.4" y="28.0" font-size="12.5" class="g" textLength="45.0">active</text><text x="661.5" y="28.0" font-size="12.5" class="bl" textLength="202.5">saurav-codes/agent-skills ↗</text><text x="36.0" y="48.0" font-size="13" class="dim" textLength="522.6">Index of my skills for AI coding agents, with one-command installs.</text></svg>

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:space="preserve" width="400" height="91" viewBox="0 0 400 91" role="img" aria-label="stacksync-mini.service: A small, readable two-way sync between Salesforce and Postgres, built step by step."><style>
+text{font-family:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;white-space:pre}
+.fg{fill:#1f2328}.dim{fill:#59636e}.g{fill:#1a7f37}.bl{fill:#0969da}
+.y{fill:#9a6700}.p{fill:#8250df}.r{fill:#cf222e}
+.b{fill:#1f2328;font-weight:700}.gb{fill:#1a7f37;font-weight:700}
+</style><rect x=".5" y=".5" width="399" height="82" rx="8" fill="#f6f8fa" stroke="#d0d7de"/><circle cx="21" cy="23" r="4" fill="none" stroke="#1a7f37" stroke-width="1.5"><animate attributeName="r" values="4;12" dur="2.6s" begin="1.29s" repeatCount="indefinite"/><animate attributeName="opacity" values=".8;0" dur="2.6s" begin="1.29s" repeatCount="indefinite"/></circle><circle cx="21" cy="23" r="4" fill="#1a7f37"/><text x="36.0" y="28.0" font-size="14" class="b" textLength="184.8">stacksync-mini.service</text><text x="36.0" y="48.0" font-size="12.5" class="dim" textLength="285.0">A small, readable two-way sync between</text><text x="36.0" y="67.0" font-size="12.5" class="dim" textLength="330.0">Salesforce and Postgres, built step by step.</text></svg>
